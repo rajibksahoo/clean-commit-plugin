@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clean Commit — IntelliJ Plugin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Geist+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-0: #0d0f11;
+    --bg-1: #131618;
+    --bg-2: #1a1d21;
+    --bg-3: #202428;
+    --bg-hover: #252a2f;
+    --border: #2a2f35;
+    --border-soft: #1f2328;
+    --text-primary: #e2e6ea;
+    --text-secondary: #7a8390;
+    --text-muted: #4a5260;
+    --accent: #00d4a0;
+    --accent-dim: rgba(0, 212, 160, 0.12);
+    --accent-glow: rgba(0, 212, 160, 0.06);
+    --warn: #f5a623;
+    --warn-dim: rgba(245, 166, 35, 0.1);
+    --danger: #e05252;
+    --danger-dim: rgba(224, 82, 82, 0.1);
+    --info: #5b9cf5;
+    --info-dim: rgba(91, 156, 245, 0.1);
+    --radius: 4px;
+    --font-mono: 'JetBrains Mono', 'Geist Mono', monospace;
+  }
+
+  body {
+    background: var(--bg-0);
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  /* ── Plugin Window ── */
+  .plugin-window {
+    width: 440px;
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.4),
+      0 24px 64px rgba(0,0,0,0.6),
+      0 4px 16px rgba(0,0,0,0.4);
+    animation: appear 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes appear {
+    from { opacity: 0; transform: translateY(6px) scale(0.985); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* ── Title Bar ── */
+  .title-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--bg-0);
+    border-bottom: 1px solid var(--border-soft);
+    user-select: none;
+  }
+
+  .title-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .title-icon {
+    width: 14px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .title-icon svg {
+    width: 14px;
+    height: 14px;
+    color: var(--accent);
+  }
+
+  .title-text {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .title-text span {
+    color: var(--accent);
+  }
+
+  .title-controls {
+    display: flex;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    opacity: 0.5;
+  }
+  .dot-close { background: #e05252; }
+  .dot-min   { background: #f5a623; }
+  .dot-max   { background: #00d4a0; }
+
+  /* ── Branch Hygiene Summary ── */
+  .hygiene-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    background: var(--bg-0);
+    border-bottom: 1px solid var(--border-soft);
+    animation: fadeUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) 0.02s both;
+  }
+
+  .hygiene-branch {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-primary);
+    font-weight: 400;
+    flex-shrink: 0;
+  }
+
+  .hygiene-branch-icon {
+    color: var(--accent);
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .hygiene-sep {
+    width: 1px;
+    height: 12px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .hygiene-stats {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .hygiene-stat {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 9.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .hygiene-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .hygiene-dot.behind { background: var(--warn); }
+  .hygiene-dot.modified { background: var(--info); }
+  .hygiene-dot.untracked { background: var(--text-muted); }
+
+  .hygiene-stat.has-items { color: var(--text-secondary); }
+
+  /* ── Body ── */
+  .plugin-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* ── Section ── */
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    animation: fadeUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .section:nth-child(1) { animation-delay: 0.04s; }
+  .section:nth-child(2) { animation-delay: 0.08s; }
+  .section:nth-child(3) { animation-delay: 0.12s; }
+  .section:nth-child(4) { animation-delay: 0.16s; }
+  .section:nth-child(5) { animation-delay: 0.20s; }
+  .section:nth-child(6) { animation-delay: 0.24s; }
+  .section:nth-child(7) { animation-delay: 0.28s; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .label {
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    padding-left: 1px;
+  }
+
+  /* ── Target Branch ── */
+  .target-row {
+    display: flex;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .target-group {
+    display: flex;
+    gap: 6px;
+    flex: 1;
+  }
+
+  .target-btn {
+    flex: 1;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 7px 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.12s;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .target-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent-glow);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .target-btn:hover {
+    border-color: #363d46;
+    color: var(--text-primary);
+  }
+
+  .target-btn:hover::before { opacity: 1; }
+
+  .target-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  .target-btn.active::before { opacity: 0; }
+
+  .target-btn .btn-prefix {
+    color: var(--text-muted);
+    font-size: 9px;
+    margin-right: 1px;
+  }
+
+  .target-btn.active .btn-prefix { color: rgba(0,212,160,0.5); }
+
+  .detected-badge {
+    font-size: 7px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    opacity: 0.6;
+  }
+
+  .target-btn.active .detected-badge { color: rgba(0,212,160,0.4); }
+
+  /* ── Other branch dropdown ── */
+  .target-other-wrap {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .target-other-btn {
+    height: 100%;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 7px 9px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.12s;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .target-other-btn:hover {
+    border-color: #363d46;
+    color: var(--text-secondary);
+    background: var(--bg-hover);
+  }
+
+  .target-other-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  .target-other-btn .caret {
+    font-size: 8px;
+    transition: transform 0.15s;
+  }
+
+  .target-other-btn.open .caret {
+    transform: rotate(180deg);
+  }
+
+  .target-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    min-width: 180px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    z-index: 20;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    animation: dropIn 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .target-dropdown.open { display: block; }
+
+  @keyframes dropIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .dropdown-item {
+    padding: 7px 10px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.1s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dropdown-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .dropdown-item.active {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+
+  .dropdown-item .dd-prefix {
+    color: var(--text-muted);
+    font-size: 9px;
+  }
+
+  .dropdown-item.active .dd-prefix { color: rgba(0,212,160,0.5); }
+
+  /* ── Divider ── */
+  .divider {
+    height: 1px;
+    background: var(--border-soft);
+    margin: 2px 0;
+  }
+
+  /* ── Options ── */
+  .option-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .option-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background 0.12s;
+    gap: 12px;
+  }
+
+  .option-row:hover {
+    background: var(--bg-hover);
+  }
+
+  .option-row.active {
+    background: var(--accent-dim);
+  }
+
+  .option-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .option-icon {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 1px;
+    flex-shrink: 0;
+    width: 14px;
+    text-align: center;
+    transition: color 0.12s;
+  }
+
+  .option-row.active .option-icon { color: var(--accent); }
+
+  .option-label-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .option-label {
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+    transition: color 0.12s;
+  }
+
+  .option-row.active .option-label { color: var(--accent); }
+
+  .option-desc {
+    font-size: 9.5px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    transition: color 0.12s;
+  }
+
+  .option-row.active .option-desc { color: rgba(0,212,160,0.5); }
+
+  /* ── Toggle ── */
+  .toggle {
+    flex-shrink: 0;
+    width: 28px;
+    height: 15px;
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    position: relative;
+    transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 9px;
+    height: 9px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .option-row.active .toggle {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .option-row.active .toggle::after {
+    background: #0d0f11;
+    left: calc(100% - 11px);
+  }
+
+  /* ── Checkbox ── */
+  .checkbox {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+    font-size: 9px;
+    color: transparent;
+  }
+
+  .option-row.active .checkbox {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0d0f11;
+  }
+
+  /* ── Commit List (squash preview) ── */
+  .commit-list-wrap {
+    overflow: hidden;
+    max-height: 0;
+    transition: max-height 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .commit-list-wrap.expanded {
+    max-height: 300px;
+  }
+
+  .commit-list {
+    background: var(--bg-0);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    margin-top: 4px;
+    overflow: hidden;
+  }
+
+  .commit-list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+
+  .commit-list-header:hover {
+    background: var(--bg-2);
+  }
+
+  .commit-list-title {
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .commit-list-title .caret {
+    font-size: 8px;
+    transition: transform 0.2s;
+    display: inline-block;
+  }
+
+  .commit-list-header.open .caret {
+    transform: rotate(90deg);
+  }
+
+  .squash-into-label {
+    font-size: 8.5px;
+    color: var(--accent);
+    opacity: 0.6;
+    letter-spacing: 0.04em;
+  }
+
+  .commit-entries {
+    display: none;
+    flex-direction: column;
+    border-top: 1px solid var(--border-soft);
+  }
+
+  .commit-entries.open {
+    display: flex;
+  }
+
+  .commit-entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    font-size: 10px;
+    transition: background 0.1s;
+  }
+
+  .commit-entry:hover {
+    background: var(--bg-2);
+  }
+
+  .commit-entry + .commit-entry {
+    border-top: 1px solid rgba(31, 35, 40, 0.5);
+  }
+
+  .commit-hash {
+    font-size: 9px;
+    color: var(--accent);
+    opacity: 0.7;
+    font-weight: 400;
+    flex-shrink: 0;
+    letter-spacing: 0.02em;
+  }
+
+  .commit-msg {
+    color: var(--text-secondary);
+    font-weight: 300;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .commit-time {
+    font-size: 8.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    opacity: 0.7;
+  }
+
+  /* ── Commit Message Input ── */
+  .commit-msg-section {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .commit-msg-section.visible {
+    display: flex;
+    animation: fadeUp 0.2s ease both;
+  }
+
+  .commit-msg-input {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-primary);
+    caret-color: var(--accent);
+    resize: none;
+    outline: none;
+    transition: border-color 0.15s;
+    line-height: 1.5;
+    min-height: 32px;
+    max-height: 72px;
+  }
+
+  .commit-msg-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .commit-msg-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-dim);
+  }
+
+  .commit-msg-hint {
+    font-size: 9px;
+    color: var(--text-muted);
+    padding-left: 1px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .commit-msg-count {
+    color: var(--text-muted);
+    transition: color 0.15s;
+  }
+
+  .commit-msg-count.warn {
+    color: var(--warn);
+  }
+
+  /* ── Command Preview ── */
+  .cmd-preview {
+    background: var(--bg-0);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .cmd-preview::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--accent);
+    opacity: 0.6;
+  }
+
+  .cmd-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .cmd-line {
+    font-size: 10px;
+    font-weight: 300;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.5;
+    transition: color 0.2s;
+  }
+
+  .cmd-line .cmd-keyword { color: var(--text-secondary); }
+  .cmd-line .cmd-flag    { color: var(--accent); opacity: 0.8; }
+  .cmd-line .cmd-value   { color: var(--text-primary); }
+  .cmd-line .cmd-dim     { color: var(--text-muted); }
+
+  /* ── Action Bar ── */
+  .action-bar {
+    display: flex;
+    gap: 8px;
+    animation: fadeUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+  }
+
+  .btn-secondary {
+    flex: 0;
+    padding: 9px 14px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.12s;
+  }
+
+  .btn-secondary:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: #363d46;
+  }
+
+  .btn-primary {
+    flex: 1;
+    padding: 9px 14px;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: #0a0d10;
+    cursor: pointer;
+    transition: all 0.12s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(255,255,255,0.1);
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  .btn-primary:hover::after { opacity: 1; }
+
+  .btn-primary:active {
+    transform: scale(0.98);
+  }
+
+  /* ── Status dot ── */
+  .status-dot {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-right: 5px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* ── Squash warning ── */
+  .squash-warn {
+    display: none;
+    font-size: 9.5px;
+    color: var(--warn);
+    background: var(--warn-dim);
+    border: 1px solid rgba(245, 166, 35, 0.2);
+    border-radius: var(--radius);
+    padding: 5px 9px;
+    margin-top: 2px;
+    letter-spacing: 0.01em;
+  }
+
+  .squash-warn.visible {
+    display: block;
+    animation: fadeUp 0.2s ease both;
+  }
+
+  /* ── commit count badge ── */
+  .commit-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 9px;
+    color: var(--text-muted);
+    background: var(--bg-3);
+    padding: 1px 5px;
+    border-radius: 2px;
+    margin-left: 4px;
+    border: 1px solid var(--border-soft);
+  }
+
+  /* Context line above cmd */
+  .cmd-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .cmd-label-text {
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .cmd-copy {
+    font-size: 9px;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 5px;
+    border-radius: 2px;
+    transition: all 0.15s;
+    border: 1px solid transparent;
+  }
+
+  .cmd-copy:hover {
+    color: var(--accent);
+    border-color: var(--border);
+    background: var(--bg-2);
+  }
+
+  /* ── Force-push Confirmation Modal ── */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(2px);
+  }
+
+  .modal-overlay.visible {
+    display: flex;
+    animation: modalFadeIn 0.15s ease both;
+  }
+
+  @keyframes modalFadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+
+  .modal {
+    width: 360px;
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.4),
+      0 32px 80px rgba(0,0,0,0.7);
+    animation: modalSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes modalSlideIn {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    background: var(--bg-0);
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .modal-icon {
+    font-size: 13px;
+    color: var(--warn);
+  }
+
+  .modal-title {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--warn);
+  }
+
+  .modal-body {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .modal-text {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    font-weight: 300;
+  }
+
+  .modal-branch-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 3px 8px;
+    font-size: 10.5px;
+    color: var(--text-primary);
+    font-weight: 400;
+  }
+
+  .modal-branch-tag .mbranch-icon {
+    color: var(--accent);
+    font-size: 10px;
+  }
+
+  .modal-detail {
+    font-size: 9.5px;
+    color: var(--text-muted);
+    background: var(--bg-0);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    padding: 7px 10px;
+    line-height: 1.5;
+  }
+
+  .modal-detail code {
+    color: var(--accent);
+    font-size: 9.5px;
+    opacity: 0.9;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 14px;
+  }
+
+  .modal-actions .btn-secondary {
+    flex: 1;
+    text-align: center;
+  }
+
+  .modal-actions .btn-danger {
+    flex: 1;
+    padding: 9px 14px;
+    background: var(--danger);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: #fff;
+    cursor: pointer;
+    transition: all 0.12s;
+    text-align: center;
+  }
+
+  .modal-actions .btn-danger:hover {
+    background: #c94444;
+    border-color: #c94444;
+  }
+
+  .modal-actions .btn-danger:active {
+    transform: scale(0.98);
+  }
+
+  /* ── Tooltip ── */
+  [data-tip] {
+    position: relative;
+  }
+
+  [data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 9px;
+    padding: 3px 7px;
+    border-radius: 3px;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 10;
+  }
+</style>
+</head>
+<body>
+
+<div class="plugin-window">
+
+  <!-- Title Bar -->
+  <div class="title-bar">
+    <div class="title-left">
+      <div class="title-icon">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5" cy="4" r="1.5"/>
+          <circle cx="11" cy="12" r="1.5"/>
+          <path d="M5 5.5v5a2.5 2.5 0 0 0 2.5 2.5H11M5 5.5C6.5 5.5 8 6 8 8"/>
+        </svg>
+      </div>
+      <span class="title-text"><span>Clean</span> Commit</span>
+    </div>
+    <div class="title-controls">
+      <div class="dot dot-close"></div>
+      <div class="dot dot-min"></div>
+      <div class="dot dot-max"></div>
+    </div>
+  </div>
+
+  <!-- Branch Hygiene Summary -->
+  <div class="hygiene-bar">
+    <div class="hygiene-branch">
+      <span class="hygiene-branch-icon">⎇</span>
+      <span id="hygiene-branch-name">feature/user-auth-flow</span>
+    </div>
+    <div class="hygiene-sep"></div>
+    <div class="hygiene-stats">
+      <div class="hygiene-stat has-items" id="stat-behind">
+        <div class="hygiene-dot behind"></div>
+        <span>3 behind</span>
+      </div>
+      <div class="hygiene-stat has-items" id="stat-modified">
+        <div class="hygiene-dot modified"></div>
+        <span>4 modified</span>
+      </div>
+      <div class="hygiene-stat" id="stat-untracked">
+        <div class="hygiene-dot untracked"></div>
+        <span>1 untracked</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Body -->
+  <div class="plugin-body">
+
+    <!-- Rebase target -->
+    <div class="section">
+      <div class="label">rebase onto</div>
+      <div class="target-row">
+        <div class="target-group">
+          <button class="target-btn active" id="btn-develop" onclick="selectTarget('develop')">
+            <span class="detected-badge">detected</span>
+            <span class="btn-prefix">origin/</span>develop
+          </button>
+          <button class="target-btn" id="btn-master" onclick="selectTarget('master')">
+            <span class="detected-badge">detected</span>
+            <span class="btn-prefix">origin/</span>master
+          </button>
+          <button class="target-btn" id="btn-main" onclick="selectTarget('main')">
+            <span class="detected-badge">detected</span>
+            <span class="btn-prefix">origin/</span>main
+          </button>
+        </div>
+        <div class="target-other-wrap">
+          <button class="target-other-btn" id="other-branch-btn" onclick="toggleDropdown()">
+            other <span class="caret">▾</span>
+          </button>
+          <div class="target-dropdown" id="branch-dropdown">
+            <div class="dropdown-item" onclick="selectOtherTarget('release/v2.1')">
+              <span class="dd-prefix">origin/</span>release/v2.1
+            </div>
+            <div class="dropdown-item" onclick="selectOtherTarget('staging')">
+              <span class="dd-prefix">origin/</span>staging
+            </div>
+            <div class="dropdown-item" onclick="selectOtherTarget('release/v3.0-rc')">
+              <span class="dd-prefix">origin/</span>release/v3.0-rc
+            </div>
+            <div class="dropdown-item" onclick="selectOtherTarget('hotfix/payment')">
+              <span class="dd-prefix">origin/</span>hotfix/payment
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Options -->
+    <div class="section">
+      <div class="label">options</div>
+      <div class="option-list">
+
+        <!-- Squash -->
+        <div class="option-row active" id="opt-squash" onclick="toggleOption('squash')">
+          <div class="option-left">
+            <span class="option-icon">◈</span>
+            <div class="option-label-wrap">
+              <span class="option-label">
+                Squash commits
+                <span class="commit-count" id="commit-count">7 commits</span>
+              </span>
+              <span class="option-desc">Fold all branch commits into one</span>
+            </div>
+          </div>
+          <div class="toggle"></div>
+        </div>
+
+        <!-- Uncommitted -->
+        <div class="option-row active" id="opt-uncommitted" onclick="toggleOption('uncommitted')">
+          <div class="option-left">
+            <span class="option-icon">○</span>
+            <div class="option-label-wrap">
+              <span class="option-label">Include uncommitted</span>
+              <span class="option-desc">Stage and commit local changes</span>
+            </div>
+          </div>
+          <div class="checkbox">✓</div>
+        </div>
+
+        <!-- Unstaged -->
+        <div class="option-row" id="opt-unstaged" onclick="toggleOption('unstaged')">
+          <div class="option-left">
+            <span class="option-icon">◌</span>
+            <div class="option-label-wrap">
+              <span class="option-label">Include unstaged</span>
+              <span class="option-desc">git add -A before committing</span>
+            </div>
+          </div>
+          <div class="checkbox"></div>
+        </div>
+
+      </div>
+
+      <!-- Squash commit list preview -->
+      <div class="commit-list-wrap" id="commit-list-wrap">
+        <div class="commit-list">
+          <div class="commit-list-header" id="commit-list-header" onclick="toggleCommitList()">
+            <span class="commit-list-title"><span class="caret">▸</span> commits to squash</span>
+            <span class="squash-into-label">→ single commit</span>
+          </div>
+          <div class="commit-entries" id="commit-entries">
+            <div class="commit-entry">
+              <span class="commit-hash">a3f7c21</span>
+              <span class="commit-msg">feat: add login redirect after session timeout</span>
+              <span class="commit-time">2h</span>
+            </div>
+            <div class="commit-entry">
+              <span class="commit-hash">e91b044</span>
+              <span class="commit-msg">fix: handle null user session on protected routes</span>
+              <span class="commit-time">3h</span>
+            </div>
+            <div class="commit-entry">
+              <span class="commit-hash">5dc8a19</span>
+              <span class="commit-msg">refactor: extract auth middleware to separate module</span>
+              <span class="commit-time">5h</span>
+            </div>
+            <div class="commit-entry">
+              <span class="commit-hash">b7e3f56</span>
+              <span class="commit-msg">feat: implement token refresh with retry logic</span>
+              <span class="commit-time">1d</span>
+            </div>
+            <div class="commit-entry">
+              <span class="commit-hash">02ca8dd</span>
+              <span class="commit-msg">test: add unit tests for auth flow edge cases</span>
+              <span class="commit-time">1d</span>
+            </div>
+            <div class="commit-entry">
+              <span class="commit-hash">f4a1b78</span>
+              <span class="commit-msg">fix: race condition in concurrent token refresh</span>
+              <span class="commit-time">2d</span>
+            </div>
+            <div class="commit-entry">
+              <span class="commit-hash">8c0e293</span>
+              <span class="commit-msg">feat: initial auth flow scaffolding</span>
+              <span class="commit-time">3d</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="squash-warn" id="squash-warn">
+        ⚠ Squash rewrites history — use only on private branches
+      </div>
+    </div>
+
+    <!-- Commit Message -->
+    <div class="commit-msg-section" id="commit-msg-section">
+      <div class="label">commit message</div>
+      <textarea class="commit-msg-input" id="commit-msg-input" rows="1" placeholder="feat: implement user auth flow" oninput="onCommitMsgInput()"></textarea>
+      <div class="commit-msg-hint">
+        <span>conventional commit recommended</span>
+        <span class="commit-msg-count" id="commit-msg-count">0 / 72</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Command preview -->
+    <div class="section">
+      <div class="cmd-header">
+        <span class="cmd-label-text">preview</span>
+        <span class="cmd-copy" onclick="copyCommand()" id="copy-btn">copy</span>
+      </div>
+      <div class="cmd-preview">
+        <div class="cmd-lines" id="cmd-lines">
+          <!-- rendered by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="action-bar">
+      <button class="btn-secondary" onclick="resetAll()">reset</button>
+      <button class="btn-primary" id="run-btn" onclick="showConfirmModal()">
+        <span class="status-dot"></span>
+        run clean commit
+      </button>
+    </div>
+
+  </div>
+</div>
+
+<!-- Force-Push Confirmation Modal -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModalOnOverlay(event)">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-icon">⚠</span>
+      <span class="modal-title">Force Push Confirmation</span>
+    </div>
+    <div class="modal-body">
+      <div class="modal-text">
+        This will <strong style="color: var(--warn);">force-push</strong> to the remote branch using <code style="color: var(--accent); font-size: 10.5px;">--force-with-lease</code>.
+      </div>
+      <div class="modal-branch-tag">
+        <span class="mbranch-icon">⎇</span>
+        <span id="modal-branch-name">origin/feature/user-auth-flow</span>
+      </div>
+      <div class="modal-detail">
+        <code>--force-with-lease</code> is safer than <code>--force</code> — it will reject the push if the remote has commits you haven't fetched. Existing remote history will still be rewritten.
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal()">cancel</button>
+      <button class="btn-danger" onclick="confirmAndRun()">force push</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const state = {
+    branch: 'feature/user-auth-flow',
+    target: 'develop',
+    squash: true,
+    uncommitted: true,
+    unstaged: false,
+    commitMsg: '',
+    otherTarget: null,
+  };
+
+  /* ── Detected branches (simulated from repo) ── */
+  const detectedBranches = ['develop', 'master', 'main'];
+  const otherBranches = ['release/v2.1', 'staging', 'release/v3.0-rc', 'hotfix/payment'];
+
+  function selectTarget(t) {
+    state.target = t;
+    state.otherTarget = null;
+    document.querySelectorAll('.target-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('btn-' + t);
+    if (btn) btn.classList.add('active');
+
+    // Clear other btn active
+    document.getElementById('other-branch-btn').classList.remove('active');
+    document.querySelectorAll('.dropdown-item').forEach(d => d.classList.remove('active'));
+
+    closeDropdown();
+    renderCommand();
+  }
+
+  function selectOtherTarget(t) {
+    state.target = t;
+    state.otherTarget = t;
+
+    // Clear quick-select buttons
+    document.querySelectorAll('.target-btn').forEach(b => b.classList.remove('active'));
+
+    // Mark other btn as active
+    document.getElementById('other-branch-btn').classList.add('active');
+
+    // Mark dropdown item
+    document.querySelectorAll('.dropdown-item').forEach(d => {
+      const branchName = d.textContent.replace('origin/', '').trim();
+      d.classList.toggle('active', branchName === t);
+    });
+
+    closeDropdown();
+    renderCommand();
+  }
+
+  function toggleDropdown() {
+    const dropdown = document.getElementById('branch-dropdown');
+    const btn = document.getElementById('other-branch-btn');
+    const isOpen = dropdown.classList.contains('open');
+    if (isOpen) {
+      closeDropdown();
+    } else {
+      dropdown.classList.add('open');
+      btn.classList.add('open');
+    }
+  }
+
+  function closeDropdown() {
+    document.getElementById('branch-dropdown').classList.remove('open');
+    document.getElementById('other-branch-btn').classList.remove('open');
+  }
+
+  // Close dropdown on outside click
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.target-other-wrap')) {
+      closeDropdown();
+    }
+  });
+
+  function toggleOption(key) {
+    state[key] = !state[key];
+    const row = document.getElementById('opt-' + key);
+    row.classList.toggle('active', state[key]);
+
+    if (key === 'squash') {
+      document.getElementById('squash-warn').classList.toggle('visible', state[key]);
+      document.getElementById('commit-list-wrap').classList.toggle('expanded', state[key]);
+    }
+
+    if (key === 'uncommitted') {
+      updateCommitMsgVisibility();
+    }
+
+    renderCommand();
+  }
+
+  function updateCommitMsgVisibility() {
+    const section = document.getElementById('commit-msg-section');
+    section.classList.toggle('visible', state.uncommitted);
+  }
+
+  function toggleCommitList() {
+    const header = document.getElementById('commit-list-header');
+    const entries = document.getElementById('commit-entries');
+    const isOpen = entries.classList.contains('open');
+    header.classList.toggle('open', !isOpen);
+    entries.classList.toggle('open', !isOpen);
+  }
+
+  function onCommitMsgInput() {
+    const input = document.getElementById('commit-msg-input');
+    state.commitMsg = input.value;
+
+    // Auto-resize
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 72) + 'px';
+
+    // Character count
+    const count = document.getElementById('commit-msg-count');
+    const len = state.commitMsg.length;
+    count.textContent = `${len} / 72`;
+    count.classList.toggle('warn', len > 72);
+
+    renderCommand();
+  }
+
+  function renderCommand() {
+    const lines = [];
+    const b = state.branch || '<branch>';
+    const t = `origin/${state.target}`;
+
+    if (state.unstaged) {
+      lines.push(`<span class="cmd-keyword">git</span> <span class="cmd-value">add -A</span>`);
+    }
+
+    if (state.uncommitted) {
+      const msg = state.commitMsg || '<message>';
+      const escapedMsg = msg.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      lines.push(`<span class="cmd-keyword">git</span> <span class="cmd-value">commit</span> <span class="cmd-flag">-m</span> <span class="cmd-dim">"${escapedMsg}"</span>`);
+    }
+
+    lines.push(`<span class="cmd-keyword">git</span> <span class="cmd-value">fetch</span> <span class="cmd-dim">origin</span>`);
+    lines.push(`<span class="cmd-keyword">git</span> <span class="cmd-value">rebase</span> <span class="cmd-dim">${t}</span>`);
+
+    if (state.squash) {
+      lines.push(`<span class="cmd-keyword">git</span> <span class="cmd-value">rebase</span> <span class="cmd-flag">-i</span> <span class="cmd-dim">$(git merge-base HEAD ${t})</span>`);
+    }
+
+    lines.push(`<span class="cmd-keyword">git</span> <span class="cmd-value">push</span> <span class="cmd-flag">--force-with-lease</span> <span class="cmd-dim">origin ${b}</span>`);
+
+    const container = document.getElementById('cmd-lines');
+    container.innerHTML = lines.map(l => `<div class="cmd-line">${l}</div>`).join('');
+  }
+
+  function copyCommand() {
+    const lines = document.querySelectorAll('.cmd-line');
+    const text = Array.from(lines).map(l => l.innerText).join('\n');
+    navigator.clipboard.writeText(text).then(() => {
+      const btn = document.getElementById('copy-btn');
+      btn.textContent = 'copied!';
+      btn.style.color = 'var(--accent)';
+      setTimeout(() => {
+        btn.textContent = 'copy';
+        btn.style.color = '';
+      }, 1500);
+    });
+  }
+
+  function resetAll() {
+    state.target = 'develop';
+    state.squash = true;
+    state.uncommitted = true;
+    state.unstaged = false;
+    state.commitMsg = '';
+    state.otherTarget = null;
+
+    selectTarget('develop');
+    ['squash','uncommitted','unstaged'].forEach(k => {
+      const row = document.getElementById('opt-' + k);
+      const expected = (k === 'squash' || k === 'uncommitted');
+      state[k] = expected;
+      row.classList.toggle('active', expected);
+    });
+
+    document.getElementById('commit-msg-input').value = '';
+    document.getElementById('commit-msg-input').style.height = '';
+    document.getElementById('commit-msg-count').textContent = '0 / 72';
+    document.getElementById('commit-msg-count').classList.remove('warn');
+
+    document.getElementById('squash-warn').classList.add('visible');
+    document.getElementById('commit-list-wrap').classList.add('expanded');
+    updateCommitMsgVisibility();
+    renderCommand();
+  }
+
+  /* ── Modal ── */
+  function showConfirmModal() {
+    document.getElementById('modal-branch-name').textContent = `origin/${state.branch}`;
+    document.getElementById('modal-overlay').classList.add('visible');
+  }
+
+  function closeModal() {
+    document.getElementById('modal-overlay').classList.remove('visible');
+  }
+
+  function closeModalOnOverlay(e) {
+    if (e.target === document.getElementById('modal-overlay')) {
+      closeModal();
+    }
+  }
+
+  function confirmAndRun() {
+    closeModal();
+
+    const btn = document.getElementById('run-btn');
+    btn.textContent = '⏳  running…';
+    btn.style.background = 'var(--bg-3)';
+    btn.style.color = 'var(--accent)';
+    btn.style.borderColor = 'var(--accent)';
+    btn.disabled = true;
+
+    setTimeout(() => {
+      btn.innerHTML = '<span style="margin-right:5px">✓</span>done';
+      btn.style.background = 'var(--accent)';
+      btn.style.color = '#0a0d10';
+      btn.style.borderColor = 'var(--accent)';
+
+      setTimeout(() => {
+        btn.innerHTML = '<span class="status-dot"></span>run clean commit';
+        btn.style.background = '';
+        btn.style.color = '';
+        btn.style.borderColor = '';
+        btn.disabled = false;
+      }, 2000);
+    }, 1600);
+  }
+
+  // Close modal on Escape
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+  });
+
+  // Init
+  document.getElementById('squash-warn').classList.add('visible');
+  document.getElementById('commit-list-wrap').classList.add('expanded');
+  updateCommitMsgVisibility();
+  renderCommand();
+</script>
+</body>
+</html>

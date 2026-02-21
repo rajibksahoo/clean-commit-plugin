@@ -1,0 +1,63 @@
+<idea-plugin>
+    <id>com.cleancommit</id>
+    <name>Clean Commit</name>
+    <vendor>CleanCommit</vendor>
+    <description><![CDATA[
+        Git workflow assistant: fetch, rebase, squash, and force-push with
+        --force-with-lease in one click. Keeps your branches clean before merge.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>Git4Idea</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- Tool Window -->
+        <toolWindow id="Clean Commit"
+                    anchor="right"
+                    factoryClass="com.cleancommit.ui.toolwindow.CleanCommitToolWindowFactory"
+                    icon="AllIcons.Vcs.Branch"/>
+
+        <!-- Settings -->
+        <projectConfigurable
+                instance="com.cleancommit.settings.CleanCommitConfigurable"
+                id="com.cleancommit.settings"
+                displayName="Clean Commit"
+                parentId="tools"/>
+
+        <!-- Project Services -->
+        <projectService
+                serviceImplementation="com.cleancommit.settings.CleanCommitSettings"/>
+        <projectService
+                serviceImplementation="com.cleancommit.services.CleanCommitStateManager"/>
+        <projectService
+                serviceImplementation="com.cleancommit.services.CleanCommitWorkflowService"/>
+        <projectService
+                serviceImplementation="com.cleancommit.git.repository.BranchDetectionService"/>
+        <projectService
+                serviceImplementation="com.cleancommit.git.rebase.RebaseService"/>
+        <projectService
+                serviceImplementation="com.cleancommit.git.staging.StagingService"/>
+        <projectService
+                serviceImplementation="com.cleancommit.git.push.PushService"/>
+
+        <!-- Startup -->
+        <postStartupActivity
+                implementation="com.cleancommit.services.CleanCommitStartupActivity"/>
+
+        <!-- Notifications -->
+        <notificationGroup id="Clean Commit"
+                           displayType="BALLOON"
+                           isLogByDefault="true"/>
+    </extensions>
+
+    <actions>
+        <action id="CleanCommit.Open"
+                class="com.cleancommit.actions.CleanCommitAction"
+                text="Clean Commit"
+                description="Open Clean Commit workflow tool">
+            <add-to-group group-id="VcsGroups" anchor="last"/>
+            <keyboard-shortcut keymap="$default"
+                               first-keystroke="ctrl shift K"/>
+        </action>
+    </actions>
+</idea-plugin>
