@@ -1,5 +1,6 @@
 package com.cleancommit.services
 
+import com.cleancommit.git.rebase.RebaseService
 import com.cleancommit.git.repository.BranchDetectionService
 import com.cleancommit.git.staging.StagingService
 import com.cleancommit.model.BranchInfo
@@ -26,6 +27,8 @@ class CleanCommitStateManager(private val project: Project) {
         val includeUncommitted: Boolean = true,
         val includeUnstaged: Boolean = false,
         val commitMessage: String = "",
+        val squashMessage: String = "",
+        val lastCommitMessage: String = "",
         val commitsToSquash: List<CommitInfo> = emptyList(),
         val changeStats: ChangeStatsSnapshot? = null,
         val workflowStepIndex: Int = -1,
@@ -71,6 +74,11 @@ class CleanCommitStateManager(private val project: Project) {
         refreshPlanSteps()
     }
 
+    fun updateSquashMessage(message: String) {
+        _state.value = _state.value.copy(squashMessage = message)
+        refreshPlanSteps()
+    }
+
     fun setRunning(running: Boolean) {
         _state.value = _state.value.copy(isRunning = running)
     }
@@ -99,12 +107,17 @@ class CleanCommitStateManager(private val project: Project) {
      */
     fun refreshFromRepository() {
         val branchService = project.service<BranchDetectionService>()
+        val rebaseService = project.service<RebaseService>()
         val stagingService = project.service<StagingService>()
 
         val currentBranch = branchService.getCurrentBranch()
         val quickSelect = branchService.getQuickSelectBranches()
         val others = branchService.getOtherRemoteBranches()
         val changeStats = stagingService.getChangeStats()
+
+        // Get last commit message to pre-fill the squash message field
+        val repo = branchService.getRepository()
+        val lastMsg = if (repo != null) rebaseService.getLastCommitMessage(repo) else ""
 
         val settings = CleanCommitSettings.getInstance(project)
         val defaultTarget = if (settings.state.defaultTargetBranch in quickSelect) {
@@ -120,6 +133,7 @@ class CleanCommitStateManager(private val project: Project) {
             otherBranches = others,
             squashEnabled = settings.state.alwaysSquash,
             includeUncommitted = settings.state.includeUncommittedByDefault,
+            lastCommitMessage = lastMsg,
             changeStats = ChangeStatsSnapshot(
                 modified = changeStats.totalModified,
                 untracked = changeStats.untracked,
@@ -139,6 +153,7 @@ class CleanCommitStateManager(private val project: Project) {
             includeUncommitted = settings.state.includeUncommittedByDefault,
             includeUnstaged = false,
             commitMessage = "",
+            squashMessage = "",
             errorMessage = null,
             isRunning = false,
             lastBackupRef = null,
@@ -171,7 +186,6 @@ class CleanCommitStateManager(private val project: Project) {
 
     /**
      * Build the command preview steps based on current state.
-     * Mirrors the renderCommand() function from the HTML mockup.
      */
     private fun refreshPlanSteps() {
         val s = _state.value
@@ -180,6 +194,7 @@ class CleanCommitStateManager(private val project: Project) {
         val steps = mutableListOf<CommitPlanStep>()
         var order = 1
 
+        // Stage all files (only if include unstaged is ON)
         if (s.includeUnstaged) {
             steps.add(CommitPlanStep(
                 order = order++,
@@ -188,8 +203,11 @@ class CleanCommitStateManager(private val project: Project) {
             ))
         }
 
+        // Commit staged changes (only if include uncommitted is ON)
         if (s.includeUncommitted) {
-            val msg = s.commitMessage.ifEmpty { "<message>" }
+            val msg = s.commitMessage.ifEmpty { "<commit message>" }.take(20).let {
+                if (s.commitMessage.length > 20) "$it..." else it
+            }
             steps.add(CommitPlanStep(
                 order = order++,
                 description = "Commit staged changes",
@@ -197,56 +215,71 @@ class CleanCommitStateManager(private val project: Project) {
             ))
         }
 
-        steps.add(CommitPlanStep(
-            order = order++,
-            description = "Stash uncommitted changes",
-            gitCommand = "git stash push -m \"clean-commit-auto-stash\"",
-        ))
+        // Stash (only if include uncommitted is OFF)
+        if (!s.includeUncommitted) {
+            steps.add(CommitPlanStep(
+                order = order++,
+                description = "Stash uncommitted changes",
+                gitCommand = "git stash push -m \"clean-commit-auto-stash\"",
+            ))
+        }
 
+        // Checkout target
         steps.add(CommitPlanStep(
             order = order++,
             description = "Checkout $target",
             gitCommand = "git checkout $target",
         ))
 
+        // Pull latest target
         steps.add(CommitPlanStep(
             order = order++,
             description = "Pull latest $target",
             gitCommand = "git pull origin $target",
         ))
 
+        // Checkout back
         steps.add(CommitPlanStep(
             order = order++,
             description = "Checkout $branchName",
             gitCommand = "git checkout $branchName",
         ))
 
+        // Rebase onto target
         steps.add(CommitPlanStep(
             order = order++,
             description = "Rebase onto $target",
             gitCommand = "git rebase $target",
         ))
 
+        // Squash (only if squash is ON)
         if (s.squashEnabled) {
             val commitCount = s.commitsToSquash.size
+            val sqMsg = s.squashMessage.ifEmpty { "<squash message>" }.take(20).let {
+                if (s.squashMessage.length > 20) "$it..." else it
+            }
             steps.add(CommitPlanStep(
                 order = order++,
                 description = "Squash $commitCount commits",
-                gitCommand = "git reset --soft \$(git merge-base HEAD origin/$target) && git commit -m \"<message>\"",
+                gitCommand = "git reset --soft \$(merge-base) && git commit -m \"$sqMsg\"",
             ))
         }
 
+        // Force push
         steps.add(CommitPlanStep(
             order = order++,
             description = "Force push with lease",
             gitCommand = "git push --force-with-lease origin $branchName",
         ))
 
-        steps.add(CommitPlanStep(
-            order = order++,
-            description = "Restore stash",
-            gitCommand = "git stash pop",
-        ))
+        // Restore stash (only if include uncommitted is OFF)
+        if (!s.includeUncommitted) {
+            steps.add(CommitPlanStep(
+                order = order++,
+                description = "Restore stash",
+                gitCommand = "git stash pop",
+            ))
+        }
 
         _state.value = _state.value.copy(planSteps = steps)
     }

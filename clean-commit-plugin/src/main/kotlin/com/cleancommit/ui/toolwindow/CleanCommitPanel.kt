@@ -94,8 +94,14 @@ class CleanCommitPanel(
     private val commitListHeader = JPanel(BorderLayout())
     private val commitEntriesPanel = JPanel()
     private var commitListExpanded = false
+    private var squashMsgAutoPopulated = false
 
-    // Commit message
+    // Squash commit message
+    private val squashMsgSection = JPanel(BorderLayout(0, 4))
+    private val squashMsgArea = JBTextArea(1, 40)
+    private val squashCharCountLabel = JBLabel("0 / 72")
+
+    // Uncommitted commit message
     private val commitMsgSection = JPanel(BorderLayout(0, 4))
     private val commitMsgArea = JBTextArea(1, 40)
     private val charCountLabel = JBLabel("0 / 72")
@@ -105,7 +111,8 @@ class CleanCommitPanel(
 
     // Actions
     private val resetButton = JButton("reset")
-    private val runButton = JButton("run clean commit")
+    private val cleanButton = JButton("clean")
+    private val cleanPushButton = JButton("clean & push")
 
     // Squash warning
     private val squashWarnLabel = JBLabel("⚠ Squash rewrites history — use only on private branches")
@@ -195,7 +202,11 @@ class CleanCommitPanel(
         body.add(warnWrapper)
         body.add(Box.createVerticalStrut(10))
 
-        // Commit message section
+        // Squash commit message section (visible when squash is ON)
+        body.add(createSquashMessageSection())
+        body.add(Box.createVerticalStrut(8))
+
+        // Uncommitted commit message section (visible when include uncommitted is ON)
         body.add(createCommitMessageSection())
         body.add(Box.createVerticalStrut(10))
         body.add(createDivider())
@@ -321,11 +332,48 @@ class CleanCommitPanel(
         return wrapper
     }
 
+    private fun createSquashMessageSection(): JPanel {
+        squashMsgSection.isOpaque = false
+        squashMsgSection.border = JBUI.Borders.empty(0)
+
+        squashMsgSection.add(createLabel("SQUASH COMMIT MESSAGE"), BorderLayout.NORTH)
+
+        squashMsgArea.font = monoFont(11f)
+        squashMsgArea.foreground = textPrimary
+        squashMsgArea.background = bg2
+        squashMsgArea.caretColor = accent
+        squashMsgArea.lineWrap = true
+        squashMsgArea.wrapStyleWord = true
+        squashMsgArea.border = BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(borderColor),
+            JBUI.Borders.empty(6, 8)
+        )
+        squashMsgSection.add(squashMsgArea, BorderLayout.CENTER)
+
+        val hintPanel = JPanel(BorderLayout())
+        hintPanel.isOpaque = false
+        hintPanel.border = JBUI.Borders.emptyTop(2)
+
+        val hintLabel = JBLabel("auto-populated from latest commit")
+        hintLabel.foreground = textMuted
+        hintLabel.font = monoFont(9f)
+
+        squashCharCountLabel.foreground = textMuted
+        squashCharCountLabel.font = monoFont(9f)
+
+        hintPanel.add(hintLabel, BorderLayout.WEST)
+        hintPanel.add(squashCharCountLabel, BorderLayout.EAST)
+
+        squashMsgSection.add(hintPanel, BorderLayout.SOUTH)
+
+        return squashMsgSection
+    }
+
     private fun createCommitMessageSection(): JPanel {
         commitMsgSection.isOpaque = false
         commitMsgSection.border = JBUI.Borders.empty(0)
 
-        commitMsgSection.add(createLabel("COMMIT MESSAGE"), BorderLayout.NORTH)
+        commitMsgSection.add(createLabel("UNCOMMITTED CHANGES MESSAGE"), BorderLayout.NORTH)
 
         commitMsgArea.font = monoFont(11f)
         commitMsgArea.foreground = textPrimary
@@ -366,16 +414,33 @@ class CleanCommitPanel(
         styleButton(resetButton, isSmall = true)
         panel.add(resetButton, BorderLayout.WEST)
 
-        runButton.background = accent
-        runButton.foreground = Color(10, 13, 16)
-        runButton.font = monoFont(11f, Font.BOLD)
-        runButton.isFocusPainted = false
-        runButton.border = BorderFactory.createCompoundBorder(
+        // Two action buttons: Clean (rebase+squash) and Push
+        val buttonsPanel = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        buttonsPanel.isOpaque = false
+
+        cleanButton.background = accent
+        cleanButton.foreground = Color(10, 13, 16)
+        cleanButton.font = monoFont(11f, Font.BOLD)
+        cleanButton.isFocusPainted = false
+        cleanButton.border = BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(accent),
-            JBUI.Borders.empty(6, 12)
+            JBUI.Borders.empty(6, 16)
         )
-        runButton.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-        panel.add(runButton, BorderLayout.CENTER)
+        cleanButton.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        buttonsPanel.add(cleanButton)
+
+        cleanPushButton.background = bg2
+        cleanPushButton.foreground = accent
+        cleanPushButton.font = monoFont(11f, Font.BOLD)
+        cleanPushButton.isFocusPainted = false
+        cleanPushButton.border = BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(accent),
+            JBUI.Borders.empty(6, 16)
+        )
+        cleanPushButton.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        buttonsPanel.add(cleanPushButton)
+
+        panel.add(buttonsPanel, BorderLayout.CENTER)
 
         return panel
     }
@@ -391,6 +456,12 @@ class CleanCommitPanel(
             stateManager.toggleIncludeUnstaged(unstagedCheckbox.isSelected)
         }
 
+        squashMsgArea.document.addDocumentListener(object : DocumentListener {
+            override fun insertUpdate(e: DocumentEvent) = onSquashMsgChanged()
+            override fun removeUpdate(e: DocumentEvent) = onSquashMsgChanged()
+            override fun changedUpdate(e: DocumentEvent) = onSquashMsgChanged()
+        })
+
         commitMsgArea.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = onCommitMsgChanged()
             override fun removeUpdate(e: DocumentEvent) = onCommitMsgChanged()
@@ -399,10 +470,21 @@ class CleanCommitPanel(
 
         resetButton.addActionListener {
             stateManager.resetToDefaults()
+            squashMsgAutoPopulated = false
+            squashMsgArea.text = ""
             commitMsgArea.text = ""
         }
 
-        runButton.addActionListener { onRunClicked() }
+        cleanButton.addActionListener { onCleanClicked() }
+        cleanPushButton.addActionListener { onCleanPushClicked() }
+    }
+
+    private fun onSquashMsgChanged() {
+        val text = squashMsgArea.text
+        stateManager.updateSquashMessage(text)
+        val len = text.length
+        squashCharCountLabel.text = "$len / 72"
+        squashCharCountLabel.foreground = if (len > 72) warnColor else textMuted
     }
 
     private fun onCommitMsgChanged() {
@@ -413,29 +495,36 @@ class CleanCommitPanel(
         charCountLabel.foreground = if (len > 72) warnColor else textMuted
     }
 
-    private fun onRunClicked() {
+    private fun buildConfig(): CleanCommitConfig {
         val state = stateManager.state.value
-        val config = CleanCommitConfig(
+        return CleanCommitConfig(
             targetBranch = state.targetBranch,
             squashCommits = state.squashEnabled,
             includeUncommitted = state.includeUncommitted,
             includeUnstaged = state.includeUnstaged,
             commitMessage = state.commitMessage,
+            squashMessage = state.squashMessage,
         )
+    }
 
+    private fun onCleanClicked() {
+        workflowService.executeClean(buildConfig())
+    }
+
+    private fun onCleanPushClicked() {
+        val state = stateManager.state.value
         val settings = CleanCommitSettings.getInstance(project)
-        val warnings = workflowService.validatePreconditions(config)
 
         if (settings.state.confirmBeforeForcePush) {
             val dialog = ForcePushConfirmDialog(
                 project,
                 state.currentBranch?.name ?: "unknown",
-                warnings,
+                workflowService.validatePreconditions(buildConfig()),
             )
             if (!dialog.showAndGet()) return
         }
 
-        workflowService.execute(config)
+        workflowService.execute(buildConfig())
     }
 
     private fun subscribeToState() {
@@ -472,8 +561,18 @@ class CleanCommitPanel(
         // Commit entries
         rebuildCommitEntries(state.commitsToSquash)
 
-        // Commit message section visibility
+        // Squash message section: visible only when squash is ON
+        squashMsgSection.isVisible = state.squashEnabled
+
+        // Uncommitted message section: visible only when include uncommitted is ON
         commitMsgSection.isVisible = state.includeUncommitted
+
+        // Auto-populate squash message from latest commit (only once)
+        if (!squashMsgAutoPopulated && squashMsgArea.text.isEmpty() && state.lastCommitMessage.isNotEmpty()) {
+            squashMsgAutoPopulated = true
+            squashMsgArea.text = state.lastCommitMessage
+            stateManager.updateSquashMessage(state.lastCommitMessage)
+        }
 
         // Command preview
         commandPreview.updateSteps(state.planSteps)
@@ -486,17 +585,19 @@ class CleanCommitPanel(
             errorLabel.isVisible = false
         }
 
-        // Run button state
+        // Button states
         if (state.isRunning) {
-            runButton.text = "running..."
-            runButton.isEnabled = false
-            runButton.background = bg2
-            runButton.foreground = accent
+            cleanButton.text = "running..."
+            cleanButton.isEnabled = false
+            cleanButton.background = bg2
+            cleanButton.foreground = accent
+            cleanPushButton.isEnabled = false
         } else {
-            runButton.text = "run clean commit"
-            runButton.isEnabled = true
-            runButton.background = accent
-            runButton.foreground = Color(10, 13, 16)
+            cleanButton.text = "clean"
+            cleanButton.isEnabled = true
+            cleanButton.background = accent
+            cleanButton.foreground = Color(10, 13, 16)
+            cleanPushButton.isEnabled = true
         }
 
         revalidate()

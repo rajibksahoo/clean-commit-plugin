@@ -46,6 +46,11 @@ intellijPlatform {
             recommended()
         }
     }
+
+    publishing {
+        token = providers.environmentVariable("INTELLIJ_PUBLISH_TOKEN")
+        channels = listOf("default")
+    }
 }
 
 tasks {

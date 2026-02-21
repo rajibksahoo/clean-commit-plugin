@@ -6,4 +6,5 @@ data class CleanCommitConfig(
     val includeUncommitted: Boolean = true,
     val includeUnstaged: Boolean = false,
     val commitMessage: String = "",
+    val squashMessage: String = "",
 )
